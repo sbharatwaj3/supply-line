@@ -67,12 +67,15 @@ Proc = Generator[Any, Any, None]
 _HOURLY = np.array([3, 5, 7, 9, 10, 9, 8, 8, 9, 11, 10, 7, 4], dtype=np.float64)
 OPENING = 8
 SALES_SHARE = np.cumsum(_HOURLY) / _HOURLY.sum()
-OFFICE_DAILY = 2_600.0
+OFFICE_DAILY = 1_700.0
 MARKETING_DAILY = (0.0, 1_800.0, 4_500.0, 9_000.0)
 ORDER_FEE = 180.0  # paperwork for each supplier order
 STORAGE_PER_M3_DAY = 0.035
 OVERDRAFT_LIMIT = -400_000_00
 GRACE_HOURS = 4.0
+PLAN_SLACK = 1.2  # plans assume driving takes 20% longer than on an empty road
+DOOR_MARGIN = 1.0  # plans want to arrive at least this long before a store stops unloading
+FULL_ENOUGH = 0.9  # a delivery is 'in full' with at least this share of the cases
 KPI_KEYS = (
     "demand", "sold", "revenue", "goods", "operating", "stock_value", "drops", "good_drops",
     "late_drops", "cash", "units", "share", "km", "spoiled",
@@ -121,7 +124,7 @@ class Simulation:
         self._storm: dict[int, float] = {}
         self._congestion: list[float] = [0.0] * world.n
         self._down: dict[int, int] = {}
-        self._docks: dict[int, simpy.Resource] = {}
+        self._docks: dict[int, simpy.PriorityResource] = {}
         self._waiting: dict[int, list[Trip]] = {}
         self._free: dict[int, int] = {}
         self._today: IntArray = np.zeros((world.n, world.p), dtype=np.int64)
@@ -168,7 +171,9 @@ class Simulation:
         self._sold = np.zeros_like(self._today)
         self._on_hand = c.store.sum(axis=2)
 
-        self._docks = {x.id: simpy.Resource(self.env, capacity=x.spec.doors) for x in c.warehouses}
+        self._docks = {
+            x.id: simpy.PriorityResource(self.env, capacity=x.spec.doors) for x in c.warehouses
+        }
         self._waiting = {x.id: [] for x in c.warehouses}
         self._free = {x.id: x.fleet for x in c.warehouses}
         # Whoever is already at a door goes first, then the queue in order, then the rest.
@@ -320,7 +325,7 @@ class Simulation:
         return 24.0, 1  # nobody is ever on shift: a manager does it slowly
 
     def dock_hours(self, volume: float, crew: int, doors: int) -> float:
-        """Hours to load or unload one truck."""
+        """Hours to load or unload one truck when ``crew`` workers share ``doors`` busy doors."""
         per_door = min(MAX_CREW, max(0.5, crew / doors))
         return 0.2 + volume / (M3_PER_WORKER_HOUR * per_door)
 
@@ -330,13 +335,16 @@ class Simulation:
         assert env is not None
         if job.stage not in (wait, work):
             job.stage, job.t0 = wait, env.now
-        with self._docks[w.id].request() as door:
+        # Outgoing trucks go ahead of supplier trailers, because stores are waiting for them.
+        rank = 0 if isinstance(job, Trip) else 1
+        with self._docks[w.id].request(priority=rank) as door:
             yield door
             if job.stage == wait:
                 idle, crew = self._next_staffed(w, env.now)
-                service = self.dock_hours(job.volume, crew, w.spec.doors)
+                service = self.dock_hours(job.volume, crew, self._docks[w.id].count)
                 waited = env.now - job.t0 + idle
-                self.company.docks.setdefault(w.id, DockStat()).add(job.t0, waited, service)
+                in_line = self.staffed_between(w, job.t0, env.now + idle)
+                self.company.docks.setdefault(w.id, DockStat()).add(job.t0, in_line, service)
                 if isinstance(job, Trip):
                     job.dock_wait = waited
                 job.stage, job.t0 = work, env.now
@@ -435,6 +443,46 @@ class Simulation:
         self._free[t.warehouse] += 1
         self._start_trucks(t.warehouse)
 
+    def plan_drive(self, a: int, b: int, clock: float) -> float:
+        """Arrival hour on a normal day, using the real ferry and flight timetables."""
+        for seg in self.nets.truck.segments(a, b):
+            if seg.link is not None:
+                clock += seg.link.wait_from(clock) + seg.hours
+            else:
+                clock += seg.hours * PLAN_SLACK
+        return clock
+
+    def plan_wait(self, city: int, clock: float) -> float:
+        """Planned wait for the store to open, leaving a margin before closing time."""
+        close = self.world.cities[city].window_close
+        if close - DOOR_MARGIN < clock % 24 < close:
+            clock += DOOR_MARGIN
+            return DOOR_MARGIN + self.window_wait(city, clock)
+        return self.window_wait(city, clock)
+
+    def trip_days(self, base: int, stops: list[int]) -> int:
+        """Whole days one truck is away on a route, since trucks are planned each morning."""
+        clock, here = 8.5, base
+        for city in stops:
+            clock = self.plan_drive(here, city, clock)
+            clock += self.plan_wait(city, clock) + 0.8
+            here = city
+        return max(1, math.ceil((self.plan_drive(here, base, clock) - 5) / 24))
+
+    def staffed_between(self, w: Warehouse, start: float, end: float) -> float:
+        """Hours between two moments when someone was at work at the docks."""
+        total, hour = 0.0, start
+        while hour < end - 1e-9:
+            idle, _ = self._next_staffed(w, hour)
+            hour += idle
+            clock = hour % 24
+            edge = 6 if clock < 6 else 14 if clock < 14 else 22 if clock < 22 else 30
+            step = max(1e-3, min(end, hour - clock + edge) - hour)
+            if hour < end:
+                total += step
+            hour += step
+        return total
+
     def window_wait(self, city: int, hour: float) -> float:
         """Hours a truck must wait until the stores accept deliveries."""
         town = self.world.cities[city]
@@ -464,7 +512,7 @@ class Simulation:
         total = int(cases.sum())
         hours_late = now - drop.due
         on_time = hours_late <= 0
-        in_full = total >= 0.97 * drop.ordered
+        in_full = total >= FULL_ENOUGH * drop.ordered
         if drop.contract >= 0:
             value = int((cases * self.std_cost).sum())
             c.ledger.post({L.COGS: value, L.INVENTORY: -value})
@@ -486,7 +534,8 @@ class Simulation:
         self._tally["good_drops"] += on_time and in_full
         self._tally["late_drops"] += not on_time
         drop.load = np.zeros_like(drop.load)
-        if hours_late > 1:
+        if hours_late > 1 and self._tally["late_told"] < 4:
+            self._tally["late_told"] += 1
             why = trip.reason or "the plan was too tight"
             self.log(
                 "warn", "late",
@@ -660,7 +709,9 @@ class Simulation:
         cover = travel + w.route_every
         target = mean * (cover + w.store_days)[:, None] + 0.6 * sigma * np.sqrt(cover)[:, None]
         for p, life in self.life.items():
-            limit = np.maximum(travel + w.route_every, life * 0.75)
+            # Fresh goods get a thin cushion: enough to reach the next truck and a little more.
+            fresh = cover + min(w.store_days, 0.12 * life)
+            limit = np.maximum(np.minimum(fresh, life * 0.75), travel + w.route_every)
             target[:, p] = np.minimum(target[:, p], mean[:, p] * limit)
         return np.asarray(np.ceil(target) * np.array(c.carry), dtype=np.float64)
 
@@ -788,7 +839,9 @@ class Simulation:
         assert self.env is not None
         net = self.nets.truck
         stops = [w.city, *[d.city for d in drops], w.city]
-        clock = self.day * 24 + 8.5
+        # Trucks load in waves. The promise allows for two waves; a longer line makes them late.
+        wave = min(1, len(self._waiting[w.id]) // w.spec.doors)
+        clock = self.day * 24 + 8.5 + 2.0 * wave
         km = cost = 0.0
         breakdown = []
         for k, (a, b) in enumerate(itertools.pairwise(stops)):
@@ -797,8 +850,8 @@ class Simulation:
             broken = rng.random() < float(net.km[a, b]) / 45_000 * self.difficulty
             breakdown.append(round(float(rng.uniform(3, 14)), 2) if broken else 0.0)
             if k < len(drops):
-                clock += float(net.hours[a, b]) * 1.1
-                clock += self.window_wait(b, clock)
+                clock = self.plan_drive(a, b, clock)
+                clock += self.plan_wait(b, clock)
                 drops[k].due = clock + GRACE_HOURS
                 clock += 0.7
         load = sum((d.load for d in drops), np.zeros_like(drops[0].load)).sum(axis=1)

@@ -149,17 +149,16 @@ def _move(p: VrpProblem, routes: Routes) -> bool:
             before = r[i - 1] if i else 0
             after = r[i + 1] if i + 1 < len(r) else 0
             saved = float(c[before, k] + c[k, after] - c[before, after])
-            if len(r) == 1:
-                saved += p.truck_cost
             rest = r[:i] + r[i + 1 :]
             for y, other in enumerate(routes):
                 if y != x and loads[y] + float(p.demand[k]) > p.capacity + _EPS:
                     continue
                 target = rest if y == x else other
+                gain = saved + (p.truck_cost if len(r) == 1 and y != x else 0.0)
                 path = [0, *target, 0]
                 for j in range(len(path) - 1):
                     added = float(c[path[j], k] + c[k, path[j + 1]] - c[path[j], path[j + 1]])
-                    if added < saved - 1e-4:
+                    if added < gain - 1e-4:
                         trial = [*target[:j], k, *target[j:]]
                         if route_ok(p, trial) and (y == x or not rest or route_ok(p, rest)):
                             if y == x:
@@ -221,23 +220,15 @@ def solve_ortools(
         minutes = np.ceil(p.hours * 60 + p.service[:, None] * 60).astype(np.int64).tolist()
         load = np.ceil(p.demand * 10_000 - 1e-6).astype(np.int64).tolist()
 
-        def arc(i: int, j: int) -> int:
-            return int(cost[manager.IndexToNode(i)][manager.IndexToNode(j)])
-
-        def clock(i: int, j: int) -> int:
-            return int(minutes[manager.IndexToNode(i)][manager.IndexToNode(j)])
-
-        def goods(i: int) -> int:
-            return int(load[manager.IndexToNode(i)])
-
-        model.SetArcCostEvaluatorOfAllVehicles(model.RegisterTransitCallback(arc))
+        # Whole tables go to the solver at once. That is far faster than asking Python each time.
+        model.SetArcCostEvaluatorOfAllVehicles(model.RegisterTransitMatrix(cost))
         model.SetFixedCostOfAllVehicles(round(p.truck_cost * 100))
         model.AddDimensionWithVehicleCapacity(
-            model.RegisterUnaryTransitCallback(goods), 0,
+            model.RegisterUnaryTransitVector(load), 0,
             [math.floor(p.capacity * 10_000)] * vehicles, True, "load",
         )  # fmt: skip
         horizon = int(max(float(p.windows[:, 1].max()), p.start) * 60) + 60 * 200
-        model.AddDimension(model.RegisterTransitCallback(clock), horizon, horizon, False, "time")
+        model.AddDimension(model.RegisterTransitMatrix(minutes), horizon, horizon, False, "time")
         when = model.GetDimensionOrDie("time")
         for k in range(1, p.n):
             low = math.ceil(p.windows[k, 0] * 60)

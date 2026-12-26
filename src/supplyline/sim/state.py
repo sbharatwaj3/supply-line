@@ -18,7 +18,7 @@ OFF = -1
 
 WAGE = 24.0  # dollars per hour
 NIGHT_PREMIUM, WEEKEND_PREMIUM = 1.25, 1.20
-M3_PER_WORKER_HOUR = 5.0
+M3_PER_WORKER_HOUR = 14.0
 MAX_CREW = 4  # most workers that can help at one dock door
 TRUCK_PRICE = 62_000.0
 TRUCK_DAILY = 95.0  # insurance, parking and lease, per truck per day
