@@ -103,7 +103,7 @@ class Store:
         data = json.loads(zlib.decompress(row[1]))
         return Game.from_json(migrate(data, int(row[0])))
 
-    def list(self) -> list[SaveInfo]:
+    def saved_games(self) -> list[SaveInfo]:
         """All saved games, newest first."""
         with self._open() as db:
             rows = db.execute(

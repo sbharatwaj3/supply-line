@@ -2,7 +2,7 @@
 
 * Version 1 had no record of who runs each area and no replay frames.
 * Version 2 added ``auto`` (hand, simple rule or solver) and the ``by_hand`` mark on order rules.
-* Version 3 added replay ``frames`` and the position in the tutorial.
+* Version 3 added replay ``frames``, extra loading doors and the position in the tutorial.
 """
 
 from __future__ import annotations
@@ -34,12 +34,16 @@ def _down_2(data: Json) -> Json:
 def _up_2(data: Json) -> Json:
     data["frames"] = []
     data["tutorial_step"] = 0
+    for w in data["company"]["warehouses"]:
+        w["extra_doors"] = 0
     return data
 
 
 def _down_3(data: Json) -> Json:
     del data["frames"]
     del data["tutorial_step"]
+    for w in data["company"]["warehouses"]:
+        del w["extra_doors"]
     return data
 
 

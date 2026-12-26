@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -208,8 +208,8 @@ def make_policy(item: inventory.ItemData, kind: str, service: float) -> Policy:
         cover = item.lead + 1
         spread = inventory.lead_time_sigma(item.mean, item.sigma, cover, item.lead_sd)
         cost, price = item.unit_cost, item.unit_cost + item.margin
-        level, _ = inventory.newsvendor(item.mean * cover, spread, cost, price, cost * 0.6)
-        return Policy(kind, max(0, math.ceil(level) - 1), max(1, math.ceil(level)))
+        amount, _ = inventory.newsvendor(item.mean * cover, spread, cost, price, cost * 0.6)
+        return Policy(kind, max(0, math.ceil(amount) - 1), max(1, math.ceil(amount)))
     best = inventory.best_rule(item)
     return Policy("sS", best.s, best.S)
 
@@ -379,7 +379,7 @@ def staffing_need(game: Game, w: Warehouse) -> list[list[int]]:
     crew = 8 * M3_PER_WORKER_HOUR * 0.42  # nobody is busy every minute
     morning = max(2, math.ceil((volume + volume * 0.45) / crew))
     evening = max(1, math.ceil(volume * 0.55 / crew))
-    most = w.spec.doors * MAX_CREW
+    most = w.doors * MAX_CREW
     night = 0
     if morning > most:
         night = min(most, morning - most)
@@ -425,7 +425,7 @@ def dock_report(game: Game, w: Warehouse, doors: int | None = None) -> DockRepor
     staffed = sum(1 for d in range(7) for s in range(3) if w.duty(d, s)) * 8 / 168
     arrivals = len(stat.waits) / (span * max(0.2, staffed))
     service = float(np.mean(stat.services))
-    count = doors or w.spec.doors
+    count = doors or w.doors
     theory = queueing.mmc(arrivals, 1 / service, count)
     return DockReport(arrivals, service, count, theory, float(np.mean(stat.waits)), len(stat.waits))
 
@@ -449,3 +449,27 @@ def best_assignment(game: Game) -> IntArray:
     )
     rows = facility.assign_greedy(problem, list(range(len(c.warehouses))))
     return np.array([c.warehouses[int(i)].id if i >= 0 else -1 for i in rows], dtype=np.int64)
+
+
+# --- prices --------------------------------------------------------------------------------------
+
+
+def price_curve(game: Game, product: int) -> tuple[FloatArray, FloatArray]:
+    """Price levels and the yearly profit each would bring, if rivals keep their prices."""
+    from supplyline.game.market import market_shares
+
+    item, offer = game.world.products[product], game.my_offer()
+    others = [game.league.offer(r) for r in game.league.rivals]
+    # A rough cost of moving one case: half of an average 400-dollar round trip per truckload.
+    handling = float(game.sim.unit[product]) * 400
+    levels = np.round(np.arange(0.70, 1.451, 0.01), 2)
+    market = game.demand.base[:, product] * offer.fill * DAYS_PER_YEAR
+    profit = []
+    for level in levels:
+        price = offer.price.copy()
+        price[product] = level
+        share = market_shares(game.world, [replace(offer, price=price), *others])[0][:, product]
+        profit.append(
+            float((market * share).sum()) * (item.price * level - item.unit_cost - handling)
+        )
+    return np.asarray(levels, dtype=np.float64), np.array(profit)

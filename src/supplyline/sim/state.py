@@ -21,6 +21,7 @@ NIGHT_PREMIUM, WEEKEND_PREMIUM = 1.25, 1.20
 M3_PER_WORKER_HOUR = 14.0
 MAX_CREW = 4  # most workers that can help at one dock door
 TRUCK_PRICE = 62_000.0
+DOOR_PRICE = 45_000.0
 TRUCK_DAILY = 95.0  # insurance, parking and lease, per truck per day
 
 
@@ -130,11 +131,17 @@ class Warehouse:
     mode: str = "road"
     roster: list[list[int]] = field(default_factory=list)  # worker by weekday; -1 is a day off
     truck_book: float = 0.0
+    extra_doors: int = 0
 
     @property
     def spec(self) -> SizeClass:
         """Size details."""
         return SIZES[self.size]
+
+    @property
+    def doors(self) -> int:
+        """Loading doors, counting the ones added later."""
+        return self.spec.doors + self.extra_doors
 
     def duty(self, weekday: int, shift: int) -> int:
         """Workers on the given shift."""

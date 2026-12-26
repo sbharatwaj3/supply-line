@@ -172,7 +172,7 @@ class Simulation:
         self._on_hand = c.store.sum(axis=2)
 
         self._docks = {
-            x.id: simpy.PriorityResource(self.env, capacity=x.spec.doors) for x in c.warehouses
+            x.id: simpy.PriorityResource(self.env, capacity=x.doors) for x in c.warehouses
         }
         self._waiting = {x.id: [] for x in c.warehouses}
         self._free = {x.id: x.fleet for x in c.warehouses}
@@ -537,6 +537,8 @@ class Simulation:
         if hours_late > 1 and self._tally["late_told"] < 4:
             self._tally["late_told"] += 1
             why = trip.reason or "the plan was too tight"
+            if hours_late > 10:
+                why += ", then found the shops closed and had to wait"
             self.log(
                 "warn", "late",
                 f"Truck {trip.id} got to {self.city_name(drop.city)} "
@@ -840,7 +842,7 @@ class Simulation:
         net = self.nets.truck
         stops = [w.city, *[d.city for d in drops], w.city]
         # Trucks load in waves. The promise allows for two waves; a longer line makes them late.
-        wave = min(1, len(self._waiting[w.id]) // w.spec.doors)
+        wave = min(1, len(self._waiting[w.id]) // w.doors)
         clock = self.day * 24 + 8.5 + 2.0 * wave
         km = cost = 0.0
         breakdown = []
@@ -946,6 +948,11 @@ class Simulation:
         health = (ratio * weights).sum(axis=1) / weights.sum(axis=1)
         return np.asarray(np.where(served, health, -1.0), dtype=np.float64)
 
+    def congestion_between(self, a: int, b: int) -> float:
+        """How busy a road is today: 0 is empty, 0.3 is a serious jam."""
+        storm = 0.25 if a in self._storm or b in self._storm else 0.0
+        return (self._congestion[a] + self._congestion[b]) / 2 + storm
+
     def frame(self) -> dict[str, Any]:
         """A small picture of today, used by the replay viewer."""
         trucks = [
@@ -1001,7 +1008,7 @@ class Simulation:
             self.log(
                 "bad", "stockout",
                 f"{self.city_name(city)} ran out of {self.world.products[p].name} and lost "
-                f"{missed:,} sales because {self._why_empty(w, city, p)}.", city,
+                f"{missed:,} sale{'s' if missed != 1 else ''} because {self._why_empty(w, city, p)}.", city,
             )  # fmt: skip
 
     def _why_empty(self, w: Warehouse, city: int, p: int) -> str:

@@ -47,6 +47,12 @@ line-length = 100
 target-version = "py311"
 src = ["src", "tests"]
 
+[tool.ruff.lint.pycodestyle]
+max-line-length = 114  # the formatter aims for 100; a few tables run over
+
+[tool.ruff.lint.per-file-ignores]
+"src/supplyline/game/export.py" = ["E501"]
+
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "PERF", "NPY"]
 ignore = ["RUF001", "RUF002", "RUF003", "RUF012", "SIM108"]

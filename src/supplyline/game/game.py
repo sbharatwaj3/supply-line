@@ -27,6 +27,7 @@ from supplyline.game.rivals import Rival, RivalLeague, contract_chance
 from supplyline.game.scenarios import GameConfig, Goal, length_days, scenario
 from supplyline.sim.engine import Simulation, take_oldest
 from supplyline.sim.state import (
+    DOOR_PRICE,
     SIZES,
     TRUCK_PRICE,
     Company,
@@ -351,6 +352,8 @@ class Game:
         """Value used by a goal."""
         c = self.company
         k = self.kpis(self.day or 1)
+        if name in ("fill", "otif", "spoilage") and not k["units"]:
+            return float(name == "spoilage")  # an idle company has not earned these stars
         if name == "profit":
             return c.ledger.retained / 100
         if name == "net_worth":
@@ -576,6 +579,24 @@ class Game:
         w.fleet = count
         return Result(True, text) if quiet else self._say(text, city=w.city)
 
+    def add_door(self, wid: int) -> Result:
+        """Build one more loading door."""
+        c, w = self.company, self.company.warehouse(wid)
+        if w is None:
+            return Result(False, "Open a warehouse first.")
+        if self.mid_day:
+            return Result(False, "Finish the day first: press d.")
+        if w.extra_doors >= w.spec.doors:
+            return Result(False, "There is no wall left for another door in this building.")
+        cost = L.cents(DOOR_PRICE)
+        if c.ledger.cash < cost:
+            return Result(False, f"A new door costs ${DOOR_PRICE:,.0f} and you lack the cash.")
+        # Door work counts as a running cost, so it needs no wear-and-tear bookkeeping later.
+        c.ledger.spend(L.RENT, cost)
+        w.extra_doors += 1
+        name = self.world.cities[w.city].name
+        return self._say(f"{name} now has {w.doors} loading doors.", city=w.city)
+
     def set_price(self, product: int, level: float) -> Result:
         """Set a shelf price as a multiple of the normal price."""
         self.company.price[product] = round(min(1.5, max(0.6, level)), 3)
@@ -583,6 +604,30 @@ class Game:
         item = self.world.products[product]
         price = item.price * float(self.company.price[product])
         return Result(True, f"{item.name} now sells for ${price:,.2f} a case.")
+
+    def set_carry(self, product: int, on: bool) -> Result:
+        """Start or stop selling a product. Stopping clears its stock at 70% of cost."""
+        c, name = self.company, self.world.products[product].name
+        if self.mid_day:
+            return Result(False, "Finish the day first: press d.")
+        if not on and sum(c.carry) <= 1:
+            return Result(False, "You need at least one product to sell.")
+        c.carry[product] = on
+        text = f"You now sell {name}."
+        if not on:
+            cases = int(c.store[:, product].sum())
+            c.store[:, product] = 0
+            for w in c.warehouses:
+                cases += int(w.stock[product].sum())
+                w.stock[product] = 0
+                w.policies[product] = Policy()
+            value = cases * int(self.sim.std_cost[product])
+            cash = round(value * 0.7)
+            c.ledger.post({L.CASH: cash, L.INVENTORY: -value, L.PRICE_VARIANCE: value - cash})
+            text = f"You stopped selling {name} and cleared {cases:,} cases for ${cash // 100:,}."
+        self._refresh_market()
+        self.manage(everything=True)
+        return self._say(text)
 
     def set_marketing(self, level: int) -> Result:
         """Choose how much to advertise, 0 to 3."""
