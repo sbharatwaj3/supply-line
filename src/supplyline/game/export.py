@@ -38,10 +38,16 @@ def _stem(game: Game, quarter: int) -> str:
     return f"{game.config.mode}-seed{game.config.seed}-quarter{quarter + 1}"
 
 
+def _place(folder: Path) -> Path:
+    """The folder, created when it is missing."""
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def export_csv(game: Game, quarter: int, folder: Path | None = None) -> Path:
     """Write one quarter to a CSV file: statement, key numbers, then every day."""
     statement = quarter_statement(game, quarter)
-    path = (folder or paths.exports()) / f"{_stem(game, quarter)}.csv"
+    path = _place(folder or paths.exports()) / f"{_stem(game, quarter)}.csv"
     daily = game.company.daily
     first = quarter * DAYS_PER_QUARTER
     with path.open("w", newline="", encoding="utf-8") as handle:
@@ -114,7 +120,7 @@ def export_html(game: Game, quarter: int, folder: Path | None = None) -> Path:
         "@@DATA@@": json.dumps({"charts": charts, "costs": costs}).replace("</", "<\\/"),
     }.items():  # fmt: skip
         page = page.replace(key, value)
-    path = (folder or paths.exports()) / f"{_stem(game, quarter)}.html"
+    path = _place(folder or paths.exports()) / f"{_stem(game, quarter)}.html"
     path.write_text(page, encoding="utf-8")
     return path
 
@@ -175,7 +181,7 @@ Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));let g="";
 for(let k=0;k<4;k++){const v=lo+(hi-lo)*k/3;g+=`<line x1=${L} x2=${W-R} y1=${Y(v)} y2=${Y(v)}
  stroke="var(--line)"/><text x=${L-6} y=${Y(v)+4} text-anchor=end>${fmt(v,c.unit)}</text>`}
 const step=Math.ceil(n/7);for(let i=0;i<n;i+=step)
-g+=`<text x=${X(i)} y=${H-6} text-anchor=middle>wk ${i+1}</text>`;
+g+=`<text x=${X(i)} y=${H-6} text-anchor=${i===n-1&&i?"end":"middle"}>wk ${i+1}</text>`;
 c.names.forEach((_,s)=>{g+=`<polyline fill=none stroke="${S[s]}" stroke-width=2
  stroke-linejoin=round points="${c.rows.map((r,i)=>X(i)+","+Y(r[s])).join(" ")}"/>`;
 if(n===1)g+=`<circle cx=${X(0)} cy=${Y(c.rows[0][s])} r=4 fill="${S[s]}"/>`});

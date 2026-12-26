@@ -44,13 +44,6 @@ def say(text: str, style: str = "") -> Text:
     return Text().append(text, style)
 
 
-def many(count: int, word: str) -> str:
-    """A number with its noun: 1 truck, 2 trucks, 3 cities."""
-    if count == 1:
-        return f"1 {word}"
-    return f"{count:,} {word[:-1] + 'ies' if word.endswith('ty') else word + 's'}"
-
-
 class Canvas:
     """A grid of braille dots, two wide and four high per character, with one colour per cell."""
 

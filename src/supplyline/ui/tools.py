@@ -18,7 +18,7 @@ from supplyline.solvers import facility, forecasting, inventory, queueing, routi
 from supplyline.solvers.echelon import solve_echelon
 from supplyline.solvers.result import SolveInfo, distance_from_best
 from supplyline.solvers.stochastic import demand_futures, solve_stochastic
-from supplyline.types import WEEKDAYS
+from supplyline.types import WEEKDAYS, many
 from supplyline.ui.base import (
     GameScreen,
     Hint,
@@ -28,7 +28,7 @@ from supplyline.ui.base import (
     report_card,
     words_box,
 )
-from supplyline.ui.draw import Ink, line_chart, many, money, say
+from supplyline.ui.draw import Ink, line_chart, money, say
 from supplyline.ui.mapview import MapLayers, RegionMap
 from supplyline.ui.overview import build, close
 

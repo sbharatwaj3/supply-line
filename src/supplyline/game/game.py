@@ -42,6 +42,7 @@ from supplyline.types import (
     Json,
     day_label,
     make_rng,
+    many,
 )
 from supplyline.world import demand as shocks
 from supplyline.world.demand import DemandModel, Shock
@@ -441,7 +442,8 @@ class Game:
         self._opening_stock(w)
         return self._say(
             f"Opened a {SIZES[size].label.lower()} warehouse in {name}. It serves "
-            f"{len(w.served)} cities with {w.fleet} trucks and {len(w.roster)} workers.", city=city
+            f"{many(len(w.served), 'city')} with {many(w.fleet, 'truck')} and "
+            f"{many(len(w.roster), 'worker')}.", city=city
         )  # fmt: skip
 
     def _set_up(self, w: Warehouse) -> None:
@@ -558,11 +560,11 @@ class Game:
             cost = L.cents(change * TRUCK_PRICE)
             if c.ledger.cash - cost < -200_000_00:
                 return Result(
-                    False, f"{change} trucks cost ${cost // 100:,} and you lack the cash."
+                    False, f"{many(change, 'truck')} cost ${cost // 100:,} and you lack the cash."
                 )
             c.ledger.spend(L.TRUCKS, cost, L.INVESTING)
             w.truck_book += change * TRUCK_PRICE
-            text = f"Bought {change} trucks for {name}, for ${cost // 100:,}."
+            text = f"Bought {many(change, 'truck')} for {name}, for ${cost // 100:,}."
         elif change < 0:
             gross = L.cents(-change * TRUCK_PRICE)
             part = w.truck_book * -change / w.fleet
@@ -573,9 +575,9 @@ class Game:
                  L.DEPRECIATION_COST: book - cash}, L.INVESTING,
             )  # fmt: skip
             w.truck_book -= part
-            text = f"Sold {-change} trucks from {name} for ${cash // 100:,}."
+            text = f"Sold {many(-change, 'truck')} from {name} for ${cash // 100:,}."
         else:
-            return Result(True, f"{name} already has {count} trucks.")
+            return Result(True, f"{name} already has {many(count, 'truck')}.")
         w.fleet = count
         return Result(True, text) if quiet else self._say(text, city=w.city)
 

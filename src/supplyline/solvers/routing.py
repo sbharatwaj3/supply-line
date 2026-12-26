@@ -81,6 +81,8 @@ def problems_with(p: VrpProblem, routes: Routes) -> list[str]:
     seen = sorted(k for r in routes for k in r)
     if seen != list(range(1, p.n)):
         out.append("Every stop must be visited exactly once.")
+    if seen and not 1 <= seen[0] <= seen[-1] < p.n:
+        return out  # an unknown stop has no size or opening hours to check
     for n, r in enumerate(routes, start=1):
         if sum(float(p.demand[k]) for k in r) > p.capacity + _EPS:
             out.append(f"Route {n} is too full for one truck.")

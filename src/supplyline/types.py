@@ -44,3 +44,10 @@ def day_label(day: int) -> str:
     quarter, in_quarter = divmod(rest, DAYS_PER_QUARTER)
     week, weekday = divmod(in_quarter, DAYS_PER_WEEK)
     return f"Year {year + 1} Q{quarter + 1} week {week + 1} {WEEKDAYS[weekday]}"
+
+
+def many(count: int, word: str) -> str:
+    """A number with its noun: 1 truck, 2 trucks, 3 cities."""
+    if count == 1:
+        return f"1 {word}"
+    return f"{count:,} {word[:-1] + 'ies' if word.endswith('ty') else word + 's'}"

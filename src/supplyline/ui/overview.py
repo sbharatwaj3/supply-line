@@ -20,7 +20,7 @@ from supplyline.game.game import Result
 from supplyline.game.rivals import STYLES, contract_chance
 from supplyline.sim.state import SIZES, TRUCK_PRICE
 from supplyline.solvers.result import SolveInfo
-from supplyline.types import DAYS_PER_QUARTER, day_label
+from supplyline.types import DAYS_PER_QUARTER, day_label, many
 from supplyline.ui.base import (
     GameScreen,
     Hint,
@@ -31,7 +31,7 @@ from supplyline.ui.base import (
     report_card,
     words_box,
 )
-from supplyline.ui.draw import Ink, bar_chart, line_chart, many, money, say, sparkline
+from supplyline.ui.draw import Ink, bar_chart, line_chart, money, say, sparkline
 from supplyline.ui.mapview import LEGEND, MapLayers, RegionMap, neighbour
 from supplyline.ui.menus import Confirm
 

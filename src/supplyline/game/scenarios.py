@@ -139,7 +139,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"seed": 606, "cities": 40, "quarters": 3, "rivals": ["fast"], "cash": 3_000_000,
          "products": [6, 7, 8, 9, 10, 11], "start_sites": ["M"],
          "scripted": [_shock(shocks.PORT_STRIKE, 6, 3, -1, 1.0, "All docks are on strike!")]},
-        (Goal("fill", 0.95), Goal("otif", 0.85), Goal("profit", 2_400_000)),
+        (Goal("fill", 0.95), Goal("otif", 0.85), Goal("profit", 3_000_000)),
     ),
     Scenario(
         7, "Rush Hour",
