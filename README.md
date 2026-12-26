@@ -6,6 +6,8 @@
 ./install.sh
 ```
 
+On Windows, double-click `install.cmd` instead, or type `.\install.cmd`.
+
 **Play** (from any folder):
 
 ```sh

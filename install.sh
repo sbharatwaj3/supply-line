@@ -4,6 +4,10 @@
 set -eu
 cd "$(dirname "$0")"
 
+case "$(uname)" in
+    MINGW* | MSYS* | CYGWIN*) exec cmd.exe //c install.cmd ;; # Git Bash on Windows
+esac
+
 PY=""
 for name in python3.14 python3.13 python3.12 python3.11 python3 python; do
     if command -v "$name" >/dev/null 2>&1 &&

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import sys
 
 import numpy as np
 import pytest
@@ -14,6 +15,9 @@ from supplyline.solvers.engines import available
 from supplyline.solvers.result import SolveInfo, distance_from_best
 from tests.helpers import facility as puzzle
 
+needs_spare = pytest.mark.skipif(
+    sys.version_info < (3, 12), reason="the spare solver, PuLP 4, needs Python 3.12"
+)
 seeds = st.integers(0, 100_000)
 
 
@@ -28,6 +32,7 @@ def test_solver_is_feasible_and_never_worse(seed: int) -> None:
     assert best.objective == pytest.approx(facility.plan_cost(p, best.open_sites, best.assign))
 
 
+@needs_spare
 @pytest.mark.parametrize("seed", range(4))
 def test_both_engines_agree(seed: int) -> None:
     p = puzzle(seed)
@@ -91,6 +96,7 @@ def test_answer_explains_itself() -> None:
     assert "0%" in answer.info.gap_text()
 
 
+@needs_spare
 def test_every_engine_is_installed() -> None:
     assert all(available().values())
 
